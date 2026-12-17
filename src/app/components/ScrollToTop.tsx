@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigationType } from "react-router";
 
+// Al pre-armar en el build no hay ventana ni scroll: ahí basta con useEffect (que no corre)
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
 /** Posición guardada de cada entrada del historial (por location.key), por si se recarga la pestaña. */
 const STORAGE_KEY = "bloom_scroll_positions";
 
@@ -64,7 +67,7 @@ export function ScrollToTop() {
   // La posición se guarda solo al hacer scroll (arriba): leerla al cambiar de página
   // podría dar un valor ya recortado si la nueva es más corta. Acá solo se cambia
   // a qué entrada del historial corresponde el scroll de ahora en adelante.
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     currentKey.current = location.key;
   }, [location.key]);
 

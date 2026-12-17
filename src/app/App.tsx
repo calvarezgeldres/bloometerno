@@ -1,5 +1,6 @@
-import { BrowserRouter, Routes, Route } from "react-router";
-import { StoreProvider } from "./context/StoreContext";
+import { ReactNode } from "react";
+import { BrowserRouter, StaticRouter, Routes, Route } from "react-router";
+import { StoreProvider, CatalogSnapshot } from "./context/StoreContext";
 import { PageLayout } from "./components/PageLayout";
 import { ScrollToTop } from "./components/ScrollToTop";
 import { StorePage } from "./pages/StorePage";
@@ -13,6 +14,7 @@ import { PrivacidadPage } from "./pages/PrivacidadPage";
 import { AdminPage } from "./pages/AdminPage";
 import { PagoResultadoPage } from "./pages/PagoResultadoPage";
 import { PagoErrorPage } from "./pages/PagoErrorPage";
+import { NoEncontradaPage } from "./pages/NoEncontradaPage";
 
 function StoreLayout() {
   return (
@@ -22,10 +24,18 @@ function StoreLayout() {
   );
 }
 
-export default function App() {
+function Router({ location, children }: { location?: string; children: ReactNode }) {
+  return location === undefined ? <BrowserRouter>{children}</BrowserRouter> : <StaticRouter location={location}>{children}</StaticRouter>;
+}
+
+/**
+ * En el navegador usa la URL real (BrowserRouter). Al pre-armar las páginas en el build
+ * (src/entry-server.tsx) recibe la ruta a dibujar en `location` y el catálogo en `snapshot`.
+ */
+export default function App({ snapshot, location }: { snapshot?: CatalogSnapshot; location?: string }) {
   return (
-    <StoreProvider>
-      <BrowserRouter>
+    <StoreProvider snapshot={snapshot}>
+      <Router location={location}>
         <ScrollToTop />
         <div
           style={{
@@ -75,10 +85,10 @@ export default function App() {
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/pago-resultado" element={<PagoResultadoPage />} />
             <Route path="/pago-error" element={<PagoErrorPage />} />
-            <Route path="*" element={<StoreLayout />} />
+            <Route path="*" element={<NoEncontradaPage />} />
           </Routes>
         </div>
-      </BrowserRouter>
+      </Router>
     </StoreProvider>
   );
 }

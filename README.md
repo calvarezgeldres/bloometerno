@@ -19,3 +19,17 @@ npm run dev            # solo frontend; para las funciones /api usa `vercel dev`
 ```
 
 Diseño original en Figma: https://www.figma.com/design/80Ruv2mYLeOUTmck0B7CEk/Dise%C3%B1o-tienda-online-Bloom-Eterno
+
+## Páginas pre-armadas (SEO)
+
+`npm run build` deja cada página pública con su contenido ya escrito en el HTML (portada, productos, cada ficha, Nosotros, Contacto y políticas), para que Google y los asistentes de IA la lean sin ejecutar JavaScript. Lo hace `scripts/prerender.mjs` con el catálogo de Neon del momento del build; si no hay `DATABASE_URL`, arma solo las páginas fijas.
+
+Un producto creado o editado en `/admin` se ve en la tienda al instante, pero su HTML pre-armado se actualiza en el siguiente deploy. Para no depender de un push, un cron de Vercel regenera el sitio **una vez al día** (`api/rebuild.ts`, 07:00 UTC). Para activarlo, en Vercel:
+
+1. **Settings → Git → Deploy Hooks:** crear un hook para la rama `main` y copiar la URL.
+2. **Settings → Environment Variables** (Production):
+   - `VERCEL_DEPLOY_HOOK_URL` = la URL del paso 1.
+   - `CRON_SECRET` = un texto largo cualquiera (protege `/api/rebuild` para que nadie más dispare deploys).
+3. Redeploy. El cron aparece en **Settings → Cron Jobs**.
+
+Si se necesita antes (por ejemplo, tras una carga masiva), basta con **Deployments → Redeploy** en Vercel.

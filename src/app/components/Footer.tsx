@@ -186,7 +186,9 @@ export function Footer() {
           gap: "0.5rem",
         }}
       >
+        {/* El año puede diferir del HTML pre-armado en el build (cambio de año): no es un error */}
         <p
+          suppressHydrationWarning
           style={{
             fontFamily: "var(--font-body)",
             fontSize: "0.68rem",
