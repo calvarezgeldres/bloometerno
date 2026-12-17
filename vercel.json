@@ -11,11 +11,28 @@
     },
     {
       "source": "/:page(productos|nosotros|contacto|politica-de-envios|cambios-y-devoluciones|privacidad|admin|pago-resultado|pago-error)",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/producto/:id",
-      "destination": "/index.html"
+      "destination": "/app.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/app.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/rebuild",
+      "schedule": "0 7 * * *"
     }
   ]
 }

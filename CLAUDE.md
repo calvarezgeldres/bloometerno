@@ -30,8 +30,11 @@ api/                      Funciones serverless (una por archivo = un endpoint)
   mercadopago.ts          POST crea preferencia · POST ?webhook=1 · GET ?pending= (polling)
   settings.ts             Config de la tienda (datos bancarios, WhatsApp, despacho gratis)
   upload.ts               Token de subida a Vercel Blob (solo admin)
+  sitemap.ts              /sitemap.xml desde Neon (rewrite en vercel.json)
+  rebuild.ts              Cron diario: llama al Deploy Hook para regenerar las páginas pre-armadas
 src/
-  main.tsx, app/App.tsx   Entrada y rutas
+  main.tsx, app/App.tsx   Entrada y rutas (main hidrata si la página viene pre-armada)
+  entry-server.tsx        Entrada para pre-armar en el build (render + loadCatalog con los handlers de /api)
   app/context/StoreContext.tsx   Estado global: catálogo, carrito, pedidos, settings, auth admin
   app/pages/              StorePage (/), Productos, ProductoDetalle (/producto/:id), Nosotros, Contacto, Admin, PagoResultado, PagoError
   app/components/         Secciones de la landing, CartDrawer, CheckoutModal, EtiquetaDespachoModal
@@ -47,6 +50,7 @@ neon/
   schema.sql              Esquema completo + seed (para una BD nueva)
   migration_*.sql         Migraciones incrementales idempotentes (para una BD existente)
 scripts/create-admin-user.mjs   Crea o actualiza un usuario de /admin
+scripts/prerender.mjs     Último paso de `npm run build`: escribe dist/<ruta>/index.html con el contenido ya dibujado
 supabase/                 LEGACY: el proyecto migró de Supabase a Neon. No se usa
 public/                   Logos y galería de "creaciones reales" (webp)
 logos/                    Archivos fuente del logo (no se sirven)
@@ -74,6 +78,8 @@ logos/                    Archivos fuente del logo (no se sirven)
 3. Nunca se confía en el body del webhook: siempre se vuelve a consultar el pago en la API de MP con el access token.
 
 **Imágenes.** `ImageUploader` valida el peso, las medidas mínimas y la proporción (las reglas están en `IMAGE_RULES`), achica y convierte a WebP en el navegador, y sube directo a Vercel Blob. `/api/upload` solo emite el token, con tipo y tamaño acotados.
+
+**Páginas pre-armadas (SEO).** `npm run build` = `vite build` + `vite build --ssr src/entry-server.tsx` + `scripts/prerender.mjs`. El script lee el catálogo de Neon y escribe un HTML con el contenido por cada página pública y producto, con el catálogo dentro (`<script id="bloom-catalog" data-path>`, sin datos bancarios). `main.tsx` hidrata solo si `data-path` coincide con la URL exacta (con `?categoria=` o `?variante=` dibuja desde cero). La app vacía queda en `dist/app.html`, y a ella apuntan los rewrites de `vercel.json` (/admin, pagos, productos creados después del build). Vercel sirve primero el archivo pre-armado si existe. **Al dibujar no leas `window`, `localStorage` ni la fecha/hora**: en el build no existen y el HTML no coincidiría al hidratar; hazlo en un `useEffect` (por eso `StoreContext` recupera el carrito al montar).
 
 **Fallback a localStorage.** `StoreContext` persiste productos, carrito, pedidos y settings en `localStorage`. Si `/api` no responde, la tienda sigue funcionando con datos locales y semilla (`isCloudConnected = false`). Ojo: esto puede ocultar errores de API mientras se desarrolla.
 
@@ -112,4 +118,4 @@ No hay tests, linter ni CI configurados. Antes de hacer push, verifica al menos 
 - Commits en español con prefijo tipo Conventional Commits: `feat:`, `fix:`, `refactor:`.
 - Los comentarios explican el **porqué** (hay varios ejemplos largos en `api/mercadopago.ts` y `api/products.ts`). Mantén ese estilo.
 - Los componentes grandes (`AdminPage.tsx` ~1400 líneas, `CheckoutModal.tsx` ~950, `AdminModal.tsx` ~1000) están en un solo archivo. Si los tocas mucho, conviene extraer subcomponentes a `components/admin/`.
-- Las rutas nuevas de la SPA van en `src/app/App.tsx` **y también en `vercel.json`**: ahí solo las rutas reales se reescriben a `index.html` y cualquier otra responde 404 con `public/404.html` (en producción; `vercel dev` no lo emula y devuelve la app), para que los buscadores no indexen URLs inexistentes. Una ruta que falte en `vercel.json` da 404 al entrar directo o al recargar. `/sitemap.xml` lo genera `api/sitemap.ts` desde Neon.
+- Las rutas nuevas de la SPA van en `src/app/App.tsx` **y también en `vercel.json`**: ahí solo las rutas reales se reescriben a `app.html` y cualquier otra responde 404 con `public/404.html` (en producción; `vercel dev` no lo emula y devuelve la app), para que los buscadores no indexen URLs inexistentes. Una ruta que falte en `vercel.json` da 404 al entrar directo o al recargar. `/sitemap.xml` lo genera `api/sitemap.ts` desde Neon. Si la página es pública, agrégala también a `STATIC_ROUTES` de `scripts/prerender.mjs` y de `api/sitemap.ts`.

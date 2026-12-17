@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { Product, CartItem, Order, StoreSettings, Category, ProductVariant } from "../types/store";
 import { db, checkApiConnection, DbProductInput } from "../../lib/db";
 import { cartKey, variantPrice } from "../../lib/catalog";
@@ -155,7 +155,7 @@ const STORAGE_KEYS = {
 };
 
 /** Convierte una fila de la API (snake_case) al tipo Product (camelCase) */
-function mapDbProduct(row: any): Product {
+export function mapDbProduct(row: any): Product {
   return {
     id: row.id,
     num: row.num ?? "",
@@ -182,7 +182,7 @@ function mapDbProduct(row: any): Product {
   };
 }
 
-function mapDbCategory(row: any): Category {
+export function mapDbCategory(row: any): Category {
   return {
     id: row.id,
     name: row.name,
@@ -261,51 +261,43 @@ export function mapDbOrder(o: any): Order {
   };
 }
 
-export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [products, setProducts] = useState<Product[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
-      return saved ? JSON.parse(saved) : DEFAULT_PRODUCTS;
-    } catch {
-      return DEFAULT_PRODUCTS;
-    }
-  });
+/** Lee un valor guardado en el navegador; sin localStorage (modo privado, servidor) usa el valor por defecto */
+function readStorage<T>(key: string, fallback: T): T {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? JSON.parse(saved) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
-  const [categories, setCategories] = useState<Category[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.CATEGORIES);
-      return saved ? JSON.parse(saved) : DEFAULT_CATEGORIES;
-    } catch {
-      return DEFAULT_CATEGORIES;
-    }
-  });
+/**
+ * Catálogo que viene escrito en las páginas pre-armadas (scripts/prerender.mjs), con las
+ * filas tal como las entrega la API. Solo lleva los ajustes públicos: los datos de la
+ * cuenta bancaria no se escriben en el HTML (los buscadores lo leen) y se piden a la API
+ * después, como siempre.
+ */
+export interface CatalogSnapshot {
+  products: any[];
+  categories: any[];
+  settings: Pick<StoreSettings, "contactEmail" | "whatsappNumber" | "freeShippingThreshold">;
+}
 
-  const [cart, setCart] = useState<CartItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.CART);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [orders, setOrders] = useState<Order[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.ORDERS);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [settings, setSettings] = useState<StoreSettings>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.SETTINGS);
-      return saved ? JSON.parse(saved) : DEFAULT_SETTINGS;
-    } catch {
-      return DEFAULT_SETTINGS;
-    }
-  });
+export const StoreProvider: React.FC<{ children: React.ReactNode; snapshot?: CatalogSnapshot }> = ({ children, snapshot }) => {
+  // Con catálogo pre-cargado, el primer dibujo tiene que ser idéntico al HTML armado en el
+  // build (si no, React descarta ese HTML y lo vuelve a dibujar). Por eso no se lee nada del
+  // navegador al iniciar: el carrito y los pedidos guardados se recuperan al montar.
+  const [products, setProducts] = useState<Product[]>(() =>
+    snapshot ? snapshot.products.map(mapDbProduct) : readStorage(STORAGE_KEYS.PRODUCTS, DEFAULT_PRODUCTS)
+  );
+  const [categories, setCategories] = useState<Category[]>(() =>
+    snapshot ? snapshot.categories.map(mapDbCategory) : readStorage(STORAGE_KEYS.CATEGORIES, DEFAULT_CATEGORIES)
+  );
+  const [cart, setCart] = useState<CartItem[]>(() => (snapshot ? [] : readStorage(STORAGE_KEYS.CART, [])));
+  const [orders, setOrders] = useState<Order[]>(() => (snapshot ? [] : readStorage(STORAGE_KEYS.ORDERS, [])));
+  const [settings, setSettings] = useState<StoreSettings>(() =>
+    snapshot ? { ...DEFAULT_SETTINGS, ...snapshot.settings } : readStorage(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS)
+  );
 
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
@@ -314,6 +306,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Hasta que esto sea true, los productos pueden ser los guardados en el navegador
   // o la semilla: la página de detalle espera antes de decir "no encontrado".
   const [isCatalogLoaded, setIsCatalogLoaded] = useState(false);
+
+  // Hasta recuperar el carrito y los pedidos guardados no se escriben: si no, el
+  // carrito vacío del primer dibujo borraría el que el cliente tenía en el navegador.
+  const storageRestored = useRef(!snapshot);
 
   // Persistencia en localStorage
   useEffect(() => {
@@ -325,16 +321,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [categories]);
 
   useEffect(() => {
+    if (!storageRestored.current) return;
     try { localStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(cart)); } catch { /* noop */ }
   }, [cart]);
 
   useEffect(() => {
+    if (!storageRestored.current) return;
     try { localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders)); } catch { /* noop */ }
   }, [orders]);
 
   useEffect(() => {
     try { localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings)); } catch { /* noop */ }
   }, [settings]);
+
+  // Página pre-armada: recuperar lo guardado en el navegador una vez montada
+  useEffect(() => {
+    if (storageRestored.current) return;
+    setCart(readStorage(STORAGE_KEYS.CART, []));
+    setOrders(readStorage(STORAGE_KEYS.ORDERS, []));
+    storageRestored.current = true;
+  }, []);
 
   // Carga inicial desde la API de Neon
   const fetchNeonProducts = useCallback(async () => {
